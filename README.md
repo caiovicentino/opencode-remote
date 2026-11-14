@@ -531,7 +531,10 @@ private. That is the product: **local power, remote control, zero trust**.
   `prefers-color-scheme` live, with no reload. Native form controls follow the theme too
   (P3-467): each theme block declares `color-scheme` (dark root, light override) and
   `index.html` ships the `color-scheme` meta, so select popups, checkboxes, date fields and
-  autofill render in the active scheme instead of the browser's light default
+  autofill render in the active scheme instead of the browser's light default. The choice also
+  reaches the desktop shell's native surfaces (P2-356): `applyTheme` pushes it through the preload
+  bridge and `main.ts` applies `nativeTheme.themeSource`, so the Windows title bar, context menus
+  and native dialogs follow Dark/Light instead of staying light over a dark UI
 - **Bilingual UI + keyboard access** — every screen (pairing, chat composer, tool
   activity and diff dialogs) reads from one EN/pt-BR dictionary, dialogs close
   with Esc and trap focus, and the session board is fully reachable by keyboard.

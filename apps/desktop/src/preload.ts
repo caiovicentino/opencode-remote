@@ -259,6 +259,13 @@ contextBridge.exposeInMainWorld("ocrDesktop", {
   // through shelllang.ts (an invalid payload counts as no preference) and
   // rebuilds both OS surfaces on the change.
   sendLang: (lang: string): void => ipcRenderer.send("ocr:shell-lang", lang),
+  // P2-356: the renderer's theme choice reaches the native shell through this
+  // bridge — main sanitizes it (themesource.ts) and applies nativeTheme, so
+  // the title bar, context menus and native dialogs follow Dark/Light. The
+  // promise resolves with the sanitized value; nothing is stored in main
+  // (localStorage stays the single source of truth).
+  setThemeSource: (source: "dark" | "light" | "system"): Promise<"dark" | "light" | "system"> =>
+    ipcRenderer.invoke("app:setThemeSource", source),
   // P1-050: Settings "Copy diagnostic" — support bundle (versions, daemon
   // state, desktop.log tail, crash-file names). Text only, no secrets.
   getDiagnostics: (): Promise<string> => ipcRenderer.invoke("app:diagnostics"),

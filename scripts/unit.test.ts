@@ -937,6 +937,7 @@ import { buildDiagnosticReport, type DiagnosticsInput } from "../apps/desktop/sr
 
 import { menuSpec, type MenuItemSpec } from "../apps/desktop/src/menu";
 import { shellLang, shellLabels, SUPPORTED_SHELL_LANGS, type ShellLabels } from "../apps/desktop/src/shelllang";
+import { DEFAULT_THEME_SOURCE, sanitizeThemeSource, THEME_SOURCES } from "../apps/desktop/src/themesource";
 import {
   dockMenuSpec,
   hasNewChatFlag,
@@ -42744,6 +42745,96 @@ import { ASK_NOTIFY_BODY, ASK_NOTIFY_MIN_INTERVAL_MS, ASK_NOTIFY_TITLE, askNotif
     "P3-467: index.html carries the dark-light color-scheme meta",
     /<meta\s+name="color-scheme"\s+content="dark light"\s*\/?>/.test(indexHtml),
   );
+}
+
+// --- P2-356: the theme choice reaches the native shell -----------------------
+{
+  // 1. The sanitize table — only the two explicit overrides survive; every
+  //    other shape (empty, null, unknown word, wrong case, non-string) is the
+  //    fail-closed "system" default (P2-338).
+  check("P2-356: dark passes through untouched", sanitizeThemeSource("dark") === "dark");
+  check("P2-356: light passes through untouched", sanitizeThemeSource("light") === "light");
+  check("P2-356: system stays system", sanitizeThemeSource("system") === "system");
+  check(
+    "P2-356: empty, null and undefined become system",
+    sanitizeThemeSource("") === "system" && sanitizeThemeSource(null) === "system" && sanitizeThemeSource(undefined) === "system",
+  );
+  check(
+    "P2-356: unknown and non-string values become system",
+    sanitizeThemeSource("solarized") === "system" &&
+      sanitizeThemeSource("DARK") === "system" &&
+      sanitizeThemeSource(42) === "system" &&
+      sanitizeThemeSource({ theme: "dark" }) === "system" &&
+      sanitizeThemeSource(["dark"]) === "system",
+  );
+  check(
+    "P2-356: the closed set carries exactly system/dark/light and defaults to system",
+    THEME_SOURCES.length === 3 &&
+      THEME_SOURCES.includes("system") &&
+      THEME_SOURCES.includes("dark") &&
+      THEME_SOURCES.includes("light") &&
+      DEFAULT_THEME_SOURCE === "system",
+  );
+
+  // 2. Parity pin (P2-344/P2-346 lesson): the renderer's closed set is a
+  //    deliberate duplicate (no cross-app import) — read the REAL theme.ts so
+  //    either side drifting fails the battery.
+  const webThemeSrc = readFileSync(join(import.meta.dirname, "..", "apps", "web", "src", "lib", "theme.ts"), "utf8");
+  check(
+    "P2-356: the renderer declares the same closed set and the same system default",
+    webThemeSrc.includes('export type ThemeChoice = "dark" | "light" | "system";') &&
+      webThemeSrc.includes('return raw === "dark" || raw === "light" ? raw : "system";'),
+  );
+
+  // 3. Real main.ts: exactly ONE handler, sanitized before nativeTheme, no
+  //    disk write and no new listener/timer in the handler body.
+  const p356Main = readFileSync(join(import.meta.dirname, "..", "apps", "desktop", "src", "main.ts"), "utf8");
+  check("P2-356: main.ts imports the pure theme module", p356Main.includes('from "./themesource"'));
+  check(
+    "P2-356: main.ts registers exactly one app:setThemeSource handler",
+    (p356Main.match(/ipcMain\.handle\("app:setThemeSource"/g) ?? []).length === 1,
+  );
+  const handlerAt = p356Main.indexOf('ipcMain.handle("app:setThemeSource"');
+  const handlerEnd = p356Main.indexOf("});", handlerAt);
+  const handler = handlerAt >= 0 && handlerEnd > handlerAt ? p356Main.slice(handlerAt, handlerEnd) : "";
+  check(
+    "P2-356: the handler applies nativeTheme.themeSource from the sanitizer",
+    handler.includes("const source = sanitizeThemeSource(raw)") && handler.includes("nativeTheme.themeSource = source"),
+  );
+  check(
+    "P2-356: the handler persists nothing and adds no listener or timer",
+    handler !== "" && !/writeFile|appendFile|setInterval|setTimeout|setImmediate|queueMicrotask|nativeTheme\.on\(/.test(handler),
+  );
+
+  // 4. Real preload.ts: the bridge exposes setThemeSource on the existing
+  //    ocrDesktop surface with the invoke channel main registers.
+  const p356Preload = readFileSync(join(import.meta.dirname, "..", "apps", "desktop", "src", "preload.ts"), "utf8");
+  check(
+    "P2-356: preload exposes setThemeSource on the existing bridge",
+    /setThemeSource:\s*\(source: "dark" \| "light" \| "system"\): Promise<"dark" \| "light" \| "system"> =>\s*ipcRenderer\.invoke\("app:setThemeSource", source\)/.test(
+      p356Preload,
+    ),
+  );
+
+  // 5. Real web theme.ts: applyTheme pushes the choice it just read, guarded
+  //    by the optional bridge so browsers and phones are byte-identical, and
+  //    the push adds no listener or timer of its own.
+  check(
+    "P2-356: applyTheme calls the shell bridge with the choice it read",
+    /export function applyTheme\(\) \{\s*const theme = readTheme\(\);\s*publishThemeToShell\(theme\);/.test(webThemeSrc),
+  );
+  const publishAt = webThemeSrc.indexOf("function publishThemeToShell(");
+  const publishEnd = webThemeSrc.indexOf("function onSchemeChange(", publishAt);
+  const publish = publishAt >= 0 && publishEnd > publishAt ? webThemeSrc.slice(publishAt, publishEnd) : "";
+  check(
+    "P2-356: the bridge call is options-guarded (browser/phone stay no-ops)",
+    publish.includes("bridge?.setThemeSource?.(theme)"),
+  );
+  check(
+    "P2-356: the shell push adds no listener or timer",
+    publish !== "" && !/addEventListener|setInterval|setTimeout|setImmediate|queueMicrotask/.test(publish),
+  );
+  check("P2-356: a rejected bridge promise is swallowed", publish.includes(".catch(() => {})"));
 }
 
 if (failures > 0) {

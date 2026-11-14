@@ -682,7 +682,10 @@ const cfgOf = (repo: string): PilotConfig => ({
   utimesSync(plist, past, past);
   const before = statSync(plist);
   if (process.platform === "darwin") {
-    const resolved = resolveProdRepo(plistHome, realIo(), undefined);
+    // Pass an explicit empty env repo: the default parameter reads the
+    // operator's real OCR_PILOT_REPO, which would mask the plist fallback on
+    // any machine where the pilot itself is running (hermetic pin).
+    const resolved = resolveProdRepo(plistHome, realIo(), "");
     const after = statSync(plist);
     check("read-only: resolveProdRepo reads OCR_PILOT_REPO from the launchd plist via real plutil", resolved === "/tmp/fixture prod repo", resolved);
     check(

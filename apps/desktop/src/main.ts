@@ -1,4 +1,4 @@
-import { app, autoUpdater, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, net, Notification, powerMonitor, powerSaveBlocker, screen, session, systemPreferences, Tray, shell } from "electron";
+import { app, autoUpdater, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, screen, session, systemPreferences, Tray, shell } from "electron";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, chmodSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statfsSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
@@ -118,6 +118,7 @@ import { screenAccessVerdict, type ScreenAccessVerdict } from "./screenaccess";
 import { loginItemSupported, logsDirPath, openLogsFolder, trayIconSource, updateGuardReleaseLabel } from "./tray";
 import { trayStatus } from "./traystatus";
 import { shellLang, shellLabels, SUPPORTED_SHELL_LANGS, type ShellLangDecision, type ShellLabels } from "./shelllang";
+import { sanitizeThemeSource } from "./themesource";
 import { badgePlan, type BadgePlan } from "./badge";
 import { CLOSE_HINT_LOG, closeHintPlan, hintFlagPath, readHintFlag, writeHintFlag } from "./closehint";
 import { checkForUpdatesOnBoot, installBlocksUpdate, updatesEnabled, updateMenuLabel, type UpdateDialogSinks, type UpdateStatus, type WinInstallerRequest } from "./update";
@@ -2222,6 +2223,18 @@ async function onReady(): Promise<void> {
     if (!langChanged) return;
     log(`[desktop] shell language: ${decision.lang} (${decision.origin})`);
     applyShellLanguage();
+  });
+  // P2-356: the renderer publishes the theme it already applied — a one-way
+  // push, same pattern as the shell language above. nativeTheme.themeSource
+  // makes the native surfaces (Windows title bar, context menus, native
+  // dialogs) follow Dark/Light instead of the OS; "system" keeps them on the
+  // OS and the renderer's prefers-color-scheme stays in sync, so there is no
+  // feedback loop. Nothing is persisted here: localStorage in the renderer is
+  // the single source of truth and re-pushes on every applyTheme().
+  ipcMain.handle("app:setThemeSource", (_e, raw: unknown) => {
+    const source = sanitizeThemeSource(raw);
+    nativeTheme.themeSource = source;
+    return source;
   });
   // Host self-approval: the desktop shell runs on the same machine that owns
   // daemon.json, so it may add its own client identity to the allowlist. The

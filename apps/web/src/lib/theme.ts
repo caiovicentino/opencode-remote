@@ -29,12 +29,29 @@ export function readTheme(): ThemeChoice {
  * Re-calling applyTheme() always drops the previous listener — no leaks. */
 let schemeQuery: MediaQueryList | null = null;
 
+/** P2-356: the desktop shell's native surfaces (Windows title bar, context
+ * menus, native dialogs) follow the theme through the existing preload
+ * bridge. Absent in a plain browser and on the phone, where the optional
+ * chain is a no-op — the renderer behavior below stays byte-identical. A
+ * bridge failure is swallowed: the push is cosmetic and must never break the
+ * theme the UI already applied. No disk write happens on the main side —
+ * localStorage here remains the single source of truth. */
+function publishThemeToShell(theme: ThemeChoice): void {
+  try {
+    const bridge = (window as unknown as { ocrDesktop?: { setThemeSource?: (source: ThemeChoice) => Promise<unknown> } }).ocrDesktop;
+    void bridge?.setThemeSource?.(theme)?.catch(() => {});
+  } catch {
+    // no shell, or the bridge rejected — the renderer's own theme stands
+  }
+}
+
 function onSchemeChange() {
   document.documentElement.dataset.theme = schemeQuery?.matches ? "light" : "dark";
 }
 
 export function applyTheme() {
   const theme = readTheme();
+  publishThemeToShell(theme);
   const font = localStorage.getItem(FONT_KEY) ?? "normal";
   if (schemeQuery) {
     schemeQuery.removeEventListener("change", onSchemeChange);
