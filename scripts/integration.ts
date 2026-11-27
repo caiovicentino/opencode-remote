@@ -2,7 +2,9 @@
  * Integration test: runs the daemon against a REAL opencode server and
  * validates the tunnel end-to-end, including real event type names.
  *
- * Skips gracefully (exit 0) when the opencode binary is not available.
+ * Skips gracefully (exit 0) when the opencode binary is not available — or
+ * when the server it spawns does not expose the 1.x API this battery drives
+ * (opencode 2.x serves its web UI at the same paths).
  * Run: npx tsx scripts/integration.ts
  */
 import { spawn, type ChildProcess } from "node:child_process";
@@ -48,6 +50,19 @@ function bg(cmd: string, args: string[], env: Record<string, string> = {}) {
 
 // the star: a REAL opencode server, isolated on its own EPHEMERAL port
 // (P1-081: fixed 4377 died to zombies from previous runs)
+//
+// Gate-infra side-fix (same precedent as the P3-372 scoping in
+// e2e-orphans.ts, landed via a task branch, not the task's scope): the
+// readiness probe used to accept ANY 2xx on /global/health, and opencode 2.x
+// answers that path with its own web UI (HTML, 200) because it mounts the GUI
+// as the fallback route. The battery then booted a whole daemon against a
+// server that speaks a different API and died late with the opaque "session
+// create returned no id" (the 1.x `POST /session` is 405 there). The daemon's
+// own upstream contract (apps/daemon/src/upstream.ts) only trusts the JSON
+// health body, so the probe now demands the same shape: an upstream that
+// answers HTML is reported as an honest SKIP (this battery drives the 1.x
+// API), never as a red gate on a host whose opencode moved to 2.x.
+let unsupportedUpstream = "";
 let ocBoot: { port: number; child: ChildProcess };
 try {
   ocBoot = await bootOnEphemeralPort({
@@ -68,7 +83,13 @@ try {
         // answers must not hold the whole boot (undici waits up to 300s for
         // headers — a cold opencode on CI stalled the step ~5 min, eval-17)
         const r = await fetch(`http://127.0.0.1:${port}/global/health`, { signal: AbortSignal.timeout(5_000) });
-        return r.ok;
+        if (!r.ok) return false;
+        const contentType = r.headers.get("content-type") ?? "";
+        if (!contentType.includes("json")) {
+          unsupportedUpstream = `GET /global/health -> HTTP ${r.status} ${contentType || "(no content-type)"}`;
+          return false;
+        }
+        return true;
       } catch {
         return false;
       }
@@ -76,6 +97,11 @@ try {
     timeoutMs: 20_000,
   });
 } catch (err) {
+  if (unsupportedUpstream) {
+    console.log("SKIP: the opencode on PATH does not serve the 1.x API this battery drives");
+    console.log(`SKIP: ${unsupportedUpstream} (2.x mounts its web UI on that path); the daemon proxy targets the 1.x /session API`);
+    process.exit(0);
+  }
   console.log("SKIP: opencode server never became healthy");
   console.error(String((err as Error)?.message ?? err));
   process.exit(0);
