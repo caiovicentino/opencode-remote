@@ -682,7 +682,9 @@ const cfgOf = (repo: string): PilotConfig => ({
   utimesSync(plist, past, past);
   const before = statSync(plist);
   if (process.platform === "darwin") {
-    const resolved = resolveProdRepo(plistHome, realIo(), undefined);
+    // Empty (not undefined): undefined falls back to the ambient
+    // OCR_PILOT_REPO and the pilot launches this battery with it set.
+    const resolved = resolveProdRepo(plistHome, realIo(), "");
     const after = statSync(plist);
     check("read-only: resolveProdRepo reads OCR_PILOT_REPO from the launchd plist via real plutil", resolved === "/tmp/fixture prod repo", resolved);
     check(

@@ -118,3 +118,4 @@ scripts/backlog-integrity.test.ts
 scripts/gate-feedback.test.ts
 scripts/token-efficiency.test.ts
 scripts/pwa-mobile-ux.test.ts
+scripts/ipc-parity.test.ts

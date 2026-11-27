@@ -132,7 +132,11 @@ for (const file of files) {
   const green = ciGateVerdict(all());
   check("P3-352: success everywhere + skipped scope-gated jobs is green", green.verdict === "green" && green.lines.length === 6, green.lines.join("\n"));
   check("P3-352: a skipped scope-gated job is reported as the scope job's decision", green.lines.some((l) => l.includes("desktop-package-win=skipped (scope-gated")));
-  const redWin = ciGateVerdict(all({ "desktop-package-win": "failure" }));
+  // Pin the clock inside the advisory window: the wall-clock default made this
+  // check red by itself after the 2026-10-01 expiry (the next case pins the
+  // expired side).
+  const advisoryOpen = new Date("2026-09-15T00:00:00Z");
+  const redWin = ciGateVerdict(all({ "desktop-package-win": "failure" }), CI_GATE_SPEC, advisoryOpen);
   check(
     "P3-348: a failed desktop-package-win is an advisory WARN while the flake is open (does not gate)",
     redWin.verdict === "green" && redWin.lines.some((l) => l.startsWith("ci-gate: WARN desktop-package-win=failure — advisory until")),
